@@ -2,7 +2,7 @@
 
 一款在瀏覽器裡就能玩的 F-22 戰機座艙模擬飛行遊戲。不用安裝、不用鍵盤，**全程只用滑鼠**就能操控戰機：起飛、空戰、降落。
 
-👉 **線上遊玩**：`https://你的帳號.github.io/f22-flight-sim/`（開啟 GitHub Pages 後把網址換成你的）
+👉 **線上遊玩**：`https://kevin-8889.github.io/f22-flight-sim/`
 
 ---
 

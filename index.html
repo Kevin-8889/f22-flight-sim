@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>F-22 猛禽模擬飛行</title>
+<meta name="claude:search" content="A browser flight simulator game where you fly an F-22 Raptor fighter jet from the cockpit, controlled entirely with the mouse. Move the mouse to work the stick, scroll for throttle and afterburner, click to fire the gun and missiles, and use cockpit panel buttons for landing gear, flaps, airbrake, flares, autopilot and camera view. Features a green HUD, radar and status displays, 3D terrain, clouds, a runway for takeoff and landing, and red target drones to shoot down. Similar to arcade combat flight sims.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#101317;--panel:#22272c;--edge:#33393f;--ink:#e6eaed;--dim:#8d979f;--hud:#4dff7c;--amb:#ffb02e;--red:#ff4b3a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid var(--amb);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#view{position:relative;flex:1;overflow:hidden;cursor:crosshair;background:#a8ccee;touch-action:none}
+#view canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{pointer-events:none}
+#toast{position:absolute;left:50%;top:18%;transform:translateX(-50%);font:700 22px Rajdhani,"Noto Sans TC",sans-serif;color:var(--hud);text-shadow:0 0 6px #000,0 0 2px #000;pointer-events:none;opacity:0;transition:opacity .3s;white-space:nowrap}
+#toast.on{opacity:1}
+#ov{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at center,rgba(8,12,16,.55),rgba(8,12,16,.88));cursor:default;padding:16px;overflow:auto}
+#ov[hidden]{display:none}
+.card{max-width:620px;width:100%;background:rgba(24,29,34,.92);border:1px solid var(--edge);border-radius:14px;padding:26px 28px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.card h1{margin:0 0 4px;font:700 46px/1.05 Rajdhani,"Noto Sans TC",sans-serif;color:#fff}
+.card h1 span{color:var(--hud);font-size:.62em;margin-left:8px}
+#ovMsg{margin:0 0 14px;color:var(--amb);font-weight:700;min-height:1.5em}
+.help{margin:0 0 20px;padding:0;list-style:none;display:grid;gap:8px;color:#cdd4d9;font-size:15px}
+.help li{padding-left:14px;border-left:3px solid var(--edge)}
+.help b{color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.row button{flex:1 1 150px;min-height:48px;border-radius:10px;border:1px solid #3c4a40;background:#1d2a21;color:var(--hud);font:700 18px Rajdhani,"Noto Sans TC",sans-serif}
+.row button:hover{background:#26382b}
+.row button.alt{color:var(--amb);border-color:#4a4030;background:#2a241a}
+</style>
+<div id="view">
+  <canvas id="hud"></canvas>
+  <div id="toast"></div>
+  <div id="ov">
+    <div class="card">
+      <h1>F-22 猛禽 <span>座艙模擬飛行</span></h1>
+      <p id="ovMsg">全程只用滑鼠操控。選擇出發方式開始任務。</p>
+      <ul class="help">
+        <li><b>在畫面上移動滑鼠</b>＝操縱桿：往上抬頭、往下低頭、左右滾轉。滑鼠移出畫面時搖桿自動回中。</li>
+        <li><b>滾輪</b>＝油門；推到 90% 以上進入後燃器（AB）。也可拖曳左下方油門桿。</li>
+        <li><b>左鍵按住</b>＝M61 機砲；<b>右鍵</b>＝發射 AIM-120 飛彈（目標進入 HUD 中央約 1 秒會鎖定並自動追蹤）。</li>
+        <li><b>儀表板按鈕</b>：起落架、襟翼、減速板、後燃器、熱焰彈、自動駕駛、視角切換、反轉俯仰、音效、暫停。拖曳下方方向舵可偏航或在地面轉向。</li>
+        <li><b>任務</b>：擊落紅色靶機，再回跑道降落：放下起落架、170 節以下、輕柔接地，按減速板煞車停下。</li>
+      </ul>
+      <div class="row">
+        <button id="bRes" hidden>繼續飛行</button>
+        <button id="bAir">空中出發</button>
+        <button id="bRwy" class="alt">跑道起飛</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+#panel{flex:none;height:250px;display:grid;grid-template-columns:78px minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr);gap:12px;padding:12px 14px;background:linear-gradient(#2a3036,#1b1f23);border-top:3px solid #0b0d0f;box-shadow:inset 0 2px 0 #3a4148}
+.mfd{width:100%;height:100%;background:#050806;border-radius:8px;border:6px solid #15181b;box-shadow:0 0 0 1px #3b4248}
+#thr{display:flex;flex-direction:column;align-items:center;gap:4px}
+#thr .lbl,#thrVal{font:700 13px Rajdhani,"Noto Sans TC",sans-serif;color:var(--dim)}
+#thrVal{color:var(--amb);font-size:16px}
+#thrTrack{position:relative;flex:1;width:46px;border-radius:8px;background:#0e1114;border:1px solid #3b4248;cursor:ns-resize;touch-action:none;overflow:hidden}
+#thrFill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ff7a2e,#ffb02e 10%,#3c8f55 10.5%,#2a5f3b)}
+#thrTrack::after{content:"";position:absolute;left:0;right:0;top:10%;border-top:2px dashed #ff7a2e}
+#thrKnob{position:absolute;left:3px;right:3px;height:16px;border-radius:5px;background:linear-gradient(#cfd5da,#7d868d);box-shadow:0 2px 4px #000;transform:translateY(50%)}
+#ctl{display:flex;flex-direction:column;gap:10px}
+.btns{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.sw{position:relative;border-radius:8px;border:1px solid #11151a;background:linear-gradient(#3a4148,#2a3036);box-shadow:inset 0 1px 0 #4d555d,0 2px 3px #0008;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;padding:4px 2px;min-height:44px;line-height:1.15}
+.sw:active{transform:translateY(1px)}
+.sw b{font-size:14px}
+.sw small{font:700 11px Rajdhani,sans-serif;color:var(--dim);letter-spacing:.04em}
+.sw i{position:absolute;top:5px;right:6px;width:8px;height:8px;border-radius:50%;background:#1a1d20;box-shadow:inset 0 0 2px #000}
+.sw.on i{background:var(--hud);box-shadow:0 0 6px var(--hud)}
+.sw.warn.on i{background:var(--amb);box-shadow:0 0 6px var(--amb)}
+.sw.fire{background:linear-gradient(#5a2a26,#3d1d1a);border-color:#250e0c}
+.sw.fire b{color:#ffd0c8}
+#rud{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+#rudTrack{position:relative;flex:1;height:30px;border-radius:15px;background:#0e1114;border:1px solid #3b4248;cursor:ew-resize;touch-action:none}
+#rudTrack::before{content:"";position:absolute;left:50%;top:5px;bottom:5px;border-left:2px solid #3b4248}
+#rudKnob{position:absolute;top:3px;width:40px;height:22px;margin-left:-20px;left:50%;border-radius:11px;background:linear-gradient(#cfd5da,#7d868d);box-shadow:0 2px 4px #000}
+@media (max-width:820px){#panel{grid-template-columns:64px minmax(0,1fr);height:auto;min-height:200px}.mfd{display:none}.sw b{font-size:13px}}
+</style>
+<div id="panel">
+  <div id="thr"><div class="lbl">油門 THR</div><div id="thrTrack" title="拖曳或用滾輪調整油門"><div id="thrFill"></div><div id="thrKnob"></div></div><div id="thrVal">0%</div></div>
+  <canvas id="mfdL" class="mfd"></canvas>
+  <div id="ctl">
+    <div class="btns" id="btns">
+      <button class="sw" data-k="gear"><i></i><b>起落架</b><small>GEAR</small></button>
+      <button class="sw" data-k="flaps"><i></i><b>襟翼</b><small>FLAPS</small></button>
+      <button class="sw warn" data-k="brake"><i></i><b>減速板</b><small>SPD BRK</small></button>
+      <button class="sw warn" data-k="ab"><i></i><b>後燃器</b><small>A/B</small></button>
+      <button class="sw fire" data-k="msl"><i></i><b>發射飛彈</b><small>AIM-120</small></button>
+      <button class="sw fire" data-k="gun"><i></i><b>機砲(按住)</b><small>M61 GUN</small></button>
+      <button class="sw" data-k="flare"><i></i><b>熱焰彈</b><small>FLARE</small></button>
+      <button class="sw" data-k="ap"><i></i><b>自動駕駛</b><small>A/P</small></button>
+      <button class="sw" data-k="view"><i></i><b>切換視角</b><small>VIEW</small></button>
+      <button class="sw" data-k="inv"><i></i><b>反轉俯仰</b><small>INVERT</small></button>
+      <button class="sw" data-k="snd"><i></i><b>音效</b><small>SOUND</small></button>
+      <button class="sw warn" data-k="pause"><i></i><b>暫停/選單</b><small>MENU</small></button>
+    </div>
+    <div id="rud"><span>左舵</span><div id="rudTrack" title="拖曳方向舵，放開自動回中"><div id="rudKnob"></div></div><span>右舵</span></div>
+  </div>
+  <canvas id="mfdR" class="mfd"></canvas>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), V3=THREE.Vector3, D2R=Math.PI/180;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+const view=$('view'), hud=$('hud'), hx=hud.getContext('2d');
+const EYE=3.2;
+
+/* ---------- renderer & world ---------- */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+scene.fog=new THREE.Fog(0xa8ccee,3000,32000);
+const camera=new THREE.PerspectiveCamera(70,1,0.5,90000);
+scene.add(new THREE.HemisphereLight(0xdcecff,0x55663f,0.85));
+const sun=new THREE.DirectionalLight(0xfff0d6,0.85);sun.position.set(-0.6,1,0.4);scene.add(sun);
+const sky=new THREE.Mesh(new THREE.SphereGeometry(80000,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+ vertexShader:'varying vec3 vp;void main(){vp=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'varying vec3 vp;void main(){float h=normalize(vp).y;vec3 a=vec3(.66,.8,.93),b=vec3(.16,.38,.76);gl_FragColor=vec4(mix(a,b,clamp(h*1.8,0.,1.)),1.);}'}));
+scene.add(sky);
+
+function hgt(x,z){
+ let h=120+Math.sin(x*3.1e-4)*Math.cos(z*2.7e-4)*420+Math.sin(x*1.1e-3+1.3)*Math.sin(z*9e-4+.4)*170
+  +Math.sin(x*4.1e-3+z*3.3e-3)*45+Math.cos(z*2.3e-3-x*1.7e-3)*60;
+ h+=Math.max(0,2300-Math.hypot(x+11000,z+14000)*0.2);
+ h+=Math.max(0,1700-Math.hypot(x-13000,z+6000)*0.22);
+ const fx=Math.max(0,Math.abs(x)-500)/1800,fz=Math.max(0,Math.abs(z)-2700)/1800,f=Math.min(1,Math.hypot(fx,fz));
+ return h*f*f*(3-2*f);
+}
+{
+ const SZ=60000,SEG=360,tg=new THREE.PlaneGeometry(SZ,SZ,SEG,SEG);tg.rotateX(-Math.PI/2);
+ const pa=tg.attributes.position,cols=new Float32Array(pa.count*3),c=new THREE.Color();
+ for(let i=0;i<pa.count;i++){
+  const x=pa.getX(i),z=pa.getZ(i),y=hgt(x,z);pa.setY(i,y);
+  const n=Math.sin(x*.013)*Math.cos(z*.011)*.05;
+  if(y<-8)c.setRGB(.74,.7,.55);
+  else if(y<750)c.setRGB(.28+n,.46+n+y*8e-5,.22+n*.5);
+  else if(y<1400)c.setRGB(.46+n,.43+n,.37);
+  else c.setRGB(.93,.94,.96);
+  cols[i*3]=c.r;cols[i*3+1]=c.g;cols[i*3+2]=c.b;
+ }
+ tg.setAttribute('color',new THREE.BufferAttribute(cols,3));tg.computeVertexNormals();
+ scene.add(new THREE.Mesh(tg,new THREE.MeshLambertMaterial({vertexColors:true})));
+ const water=new THREE.Mesh(new THREE.PlaneGeometry(400000,400000),new THREE.MeshLambertMaterial({color:0x2c6a9a}));
+ water.rotation.x=-Math.PI/2;water.position.y=-15;scene.add(water);
+}
+/* runway & base */
+const RW={hw:30,hl:1500};
+{
+ const box=(w,h,d,col,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:col}));m.position.set(x,y,z);scene.add(m);return m};
+ box(60,0.6,3000,0x34373a,0,0,0);
+ box(90,0.3,3100,0x5a6a48,0,-0.1,0);
+ for(let z=-1400;z<=1400;z+=70)box(1.2,0.1,32,0xf2f2f2,0,0.32,z);
+ for(const s of[-1,1]){for(let x=-24;x<=24;x+=4.5)box(2.2,0.1,40,0xf2f2f2,x,0.32,s*1440);box(60,0.1,3,0xf2f2f2,0,0.32,s*1490)}
+ box(14,30,14,0xd8d2c4,140,15,200);box(18,5,18,0x3d5560,140,32,200);
+ for(let i=0;i<4;i++)box(50,16,40,0x8a8f86,170,8,-400+i*70);
+}
+const onRwy=(x,z)=>Math.abs(x)<RW.hw&&Math.abs(z)<RW.hl;
+const gnd=(x,z)=>onRwy(x,z)?0.3:Math.max(-15,hgt(x,z));
+
+/* clouds */
+const soft=(()=>{const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+ gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.5,'rgba(255,255,255,.55)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(cv)})();
+{
+ const cm=new THREE.SpriteMaterial({map:soft,transparent:true,opacity:.85,depthWrite:false});
+ for(let i=0;i<70;i++){const cx=(Math.random()-.5)*44000,cz=(Math.random()-.5)*44000,cy=2300+Math.random()*1600;
+  for(let j=0;j<5;j++){const s=new THREE.Sprite(cm);s.position.set(cx+(Math.random()-.5)*1000,cy+(Math.random()-.5)*160,cz+(Math.random()-.5)*1000);const k=500+Math.random()*800;s.scale.set(k,k*.5,1);scene.add(s)}}
+}
+
+/* F-22 shaped model */
+function jet(col){
+ const g=new THREE.Group();
+ const m=new THREE.MeshLambertMaterial({color:col,flatShading:true,side:THREE.DoubleSide});
+ const dk=new THREE.MeshLambertMaterial({color:0x2a2e32,flatShading:true});
+ const add=(geo,mat,x,y,z)=>{const o=new THREE.Mesh(geo,mat);o.position.set(x,y,z);g.add(o);return o};
+ const b=add(new THREE.CylinderGeometry(1.35,1,15,6),m,0,0,0);b.rotation.x=Math.PI/2;b.scale.set(1.5,1,.6);
+ const n=add(new THREE.ConeGeometry(1,5,6),m,0,0,-10);n.rotation.x=-Math.PI/2;n.scale.set(1.5,1,.6);
+ const cp=add(new THREE.SphereGeometry(1,10,8),new THREE.MeshLambertMaterial({color:0x5a4a1e}),0,.75,-5.5);cp.scale.set(.75,.6,2.6);
+ const shp=pts=>{const s=new THREE.Shape();pts.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));return s};
+ const wg=new THREE.ShapeGeometry(shp([[0,6],[10,-3],[9.6,-5],[3,-4],[0,-6],[-3,-4],[-9.6,-5],[-10,-3]]));wg.rotateX(-Math.PI/2);add(wg,m,0,-.1,0);
+ for(const s of[-1,1]){
+  const st=new THREE.ShapeGeometry(shp([[s*1.5,-5],[s*6.2,-8.2],[s*6.2,-9.8],[s*1.5,-9.4]]));st.rotateX(-Math.PI/2);add(st,m,0,-.1,0);
+  const fn=new THREE.ShapeGeometry(shp([[-3,0],[-7.6,0],[-8.7,4.3],[-6.1,4.3]]));fn.rotateY(Math.PI/2);const f=add(fn,m,s*2,.4,0);f.rotation.z=-s*.45;
+  add(new THREE.BoxGeometry(1.5,1,1.6),dk,s*1,0,7.9);
+ }
+ const flames=[-1,1].map(s=>{const f=add(new THREE.ConeGeometry(.6,6,8),new THREE.MeshBasicMaterial({color:0xff9a3c,transparent:true,opacity:.85}),s*1,0,11.5);f.rotation.x=Math.PI/2;f.visible=false;return f});
+ return {g,flames};
+}
+const me=jet(0x8d969e);scene.add(me.g);
+
+/* ---------- game state ---------- */
+const P={};
+let score=0,running=false,paused=false,viewMode=0,inv=false,sndOn=true,gunOn=false,gunT=0,lockCand=null,lockTime=0,lockT=null,flareQ=0,flareT=0,crashT=0,stoppedToast=false;
+const stick={x:0,y:0,tx:0,ty:0,mx:-1,my:-1,inView:false};
+const rud={v:0,drag:false};
+const eL=new THREE.Euler(),eG=new THREE.Euler(0,0,0,'YXZ'),tq=new THREE.Quaternion(),tv=new V3(),tv2=new V3();
+
+/* foes */
+const foes=[];
+function spawn(e){
+ e.cx=(Math.random()-.5)*24000;e.cz=(Math.random()-.5)*20000-5000;e.r=1500+Math.random()*2500;e.a=Math.random()*6.28;
+ e.alt=1500+Math.random()*2500;e.spd=170+Math.random()*90;e.dir=Math.random()<.5?1:-1;e.hp=6;e.alive=true;e.j.g.visible=true;foeMove(e,0);
+}
+function foeMove(e,dt){
+ e.a+=e.dir*e.spd/e.r*dt;
+ e.pos.set(e.cx+Math.cos(e.a)*e.r,e.alt+Math.sin(e.a*2)*200,e.cz+Math.sin(e.a)*e.r);
+ e.vel.set(-Math.sin(e.a)*e.dir*e.spd,Math.cos(e.a*2)*400*e.dir*e.spd/e.r,Math.cos(e.a)*e.dir*e.spd);
+ e.j.g.position.copy(e.pos);e.j.g.lookAt(tv.copy(e.pos).sub(e.vel));e.j.g.rotateZ(-e.dir*.7);
+}
+for(let i=0;i<6;i++){const j=jet(0x9a4038);j.g.scale.setScalar(.9);scene.add(j.g);const e={j,pos:new V3(),vel:new V3(),t:0};spawn(e);foes.push(e)}
+
+/* bullets */
+const MAXB=400,bPos=new Float32Array(MAXB*6),bGeo=new THREE.BufferGeometry();
+bGeo.setAttribute('position',new THREE.BufferAttribute(bPos,3));
+const bLines=new THREE.LineSegments(bGeo,new THREE.LineBasicMaterial({color:0xffe27a}));bLines.frustumCulled=false;scene.add(bLines);
+const bullets=[];
+
+/* particles */
+const pool=[],parts=[];
+for(let i=0;i<280;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:soft,transparent:true,depthWrite:false}));s.visible=false;scene.add(s);pool.push(s)}
+function puff(p,col,size,grow,life,vel){const s=pool.find(q=>!q.visible);if(!s)return;s.visible=true;s.position.copy(p);s.material.color.set(col);s.material.opacity=1;s.scale.setScalar(size);
+ parts.push({s,size,grow,life,max:life,vel:vel?vel.clone():new V3()})}
+const rnd=k=>new V3((Math.random()-.5)*k,(Math.random()-.5)*k,(Math.random()-.5)*k);
+function boom(p,k=1){
+ for(let i=0;i<22;i++)puff(tv2.copy(p).add(rnd(12*k)),[0xffd060,0xff8a30,0xff5a20,0x555555][i%4],14*k,70*k,1.2+Math.random()*1.2,rnd(60*k));
+ snd('boom');
+}
+
+/* missiles */
+const msls=[];
+const mslGeo=new THREE.CylinderGeometry(.18,.18,3.6,6);mslGeo.rotateX(Math.PI/2);
+const mslMat=new THREE.MeshLambertMaterial({color:0xf0f0f0});
+
+function kill(e){e.alive=false;e.t=10;e.j.g.visible=false;boom(e.pos,1.6);score++;toast('擊落靶機！共 '+score+' 架')}
+
+/* ---------- reset ---------- */
+function reset(mode){
+ Object.assign(P,{pos:new V3(),q:new THREE.Quaternion(),vel:new V3(),spd:0,thr:.7,gear:false,flaps:false,brake:false,ap:false,apAlt:0,
+  fuel:8200,ammo:480,msl:6,flares:30,ground:false,dead:false,g:1,pr:0,wasAir:false,mode});
+ if(mode==='rwy'){P.pos.set(0,0.3+EYE,1380);P.gear=true;P.flaps=true;P.thr=0;P.ground=true}
+ else{P.pos.set(0,2600,7000);P.spd=240;P.vel.set(0,0,-240)}
+ bullets.length=0;msls.forEach(m=>scene.remove(m.m));msls.length=0;
+ parts.forEach(p=>p.s.visible=false);parts.length=0;
+ foes.forEach(spawn);score=0;lockCand=null;lockT=null;lockTime=0;crashT=0;stoppedToast=false;gunOn=false;
+}
+
+/* ---------- flight model ---------- */
+function axes(){return{f:new V3(0,0,-1).applyQuaternion(P.q),u:new V3(0,1,0).applyQuaternion(P.q),r:new V3(1,0,0).applyQuaternion(P.q)}}
+function fly(dt){
+ let {f,u,r}=axes();
+ const pitch=Math.asin(clamp(f.y,-1,1)),bank=Math.atan2(-r.y,u.y);
+ let v=P.spd;
+ const stallV=P.flaps?62:76,L=Math.min(1,(v/stallV)**2),eff=clamp((v-15)/110,0,1);
+ let cx=stick.x,cy=stick.y*(inv?-1:1);const cr=rud.v;
+ if(P.ap&&!P.ground){const want=clamp((P.apAlt-P.pos.y)*.0015,-.12,.12);cx=clamp(-bank*2.2,-1,1);cy=clamp((want-pitch)*5-P.pr*.8,-1,1)}
+ let pr=cy*1.5*eff,rr=cx*3.3*eff,yr=-cr*.45*eff;
+ const gMax=9*9.81/Math.max(v,1);pr=clamp(pr,-gMax*.4,gMax);
+ if(P.ground){rr=0;yr=-cr*.6*Math.min(1,v/8);pr=v>62?Math.max(0,pr):0;if(pitch>0&&cy<.1)pr=-.25}
+ P.pr=pr;
+ P.q.multiply(tq.setFromEuler(eL.set(pr*dt,yr*dt,-rr*dt))).normalize();
+ ({f,u,r}=axes());
+ const ab=P.thr>.9,thrust=P.fuel>0?(P.thr<=.9?P.thr/.9*11:11+(P.thr-.9)*90):0;
+ const k=5.2e-5*(1+(P.gear?.7:0)+(P.flaps?.5:0)+(P.brake?1.4:0));
+ const drag=k*v*v+Math.abs(pr)*v*.09;
+ const dir=P.vel.lengthSq()>1?P.vel.clone().normalize():f.clone();
+ v+=(thrust-drag-9.81*dir.y)*dt;
+ if(P.ground)v-=(P.brake?7:.25)*dt;
+ v=Math.max(0,v);
+ if(P.ground)dir.copy(f);else dir.lerp(f,Math.min(1,(1+v/60)*L*dt*1.5)).normalize();
+ P.vel.copy(dir).multiplyScalar(v);
+ const cp=Math.max(.05,Math.sqrt(1-f.y*f.y)),cb=clamp(u.y/cp,-1,1);
+ P.vel.y-=9.81*dt*(1-L*Math.max(0,cb));
+ if(P.ground&&P.vel.y<0)P.vel.y=0;
+ P.spd=P.vel.length();
+ P.pos.addScaledVector(P.vel,dt);
+ P.g=1+pr*P.spd/9.81;
+ P.fuel=Math.max(0,P.fuel-dt*(.6+P.thr*2.2+(ab?9:0)));
+ if(P.fuel<=0&&!P.noFuel){P.noFuel=true;toast('燃油耗盡！滑翔回跑道')}
+ // ground
+ const gy=gnd(P.pos.x,P.pos.z),wh=P.pos.y-EYE;
+ if(wh<=gy){
+  const ok=P.gear&&onRwy(P.pos.x,P.pos.z)&&P.vel.y>-7&&pitch>-.06&&pitch<.4&&Math.abs(bank)<.26&&P.spd<95;
+  if(P.ground&&!onRwy(P.pos.x,P.pos.z)&&P.spd>20)return crash('衝出跑道');
+  if(ok||P.ground){
+   if(!P.ground&&P.wasAir){toast('成功接地！按減速板煞車');P.wasAir=false;stoppedToast=false}
+   P.ground=true;P.pos.y=gy+EYE;if(P.vel.y<0)P.vel.y=0;
+   const hd=Math.atan2(f.x,-f.z);P.q.setFromEuler(eG.set(Math.max(0,pitch),-hd,0));
+   if(P.spd<1&&!stoppedToast&&P.mode==='landed'){stoppedToast=true;toast('完全停止，降落完成！擊落 '+score+' 架')}
+  }else{
+   let why='撞擊地面';
+   if(onRwy(P.pos.x,P.pos.z)){why=!P.gear?'未放起落架就著陸':P.spd>=95?'著陸速度過快':P.vel.y<=-7?'下降率過大，重落地':'著陸姿態不正'}
+   return crash(why);
+  }
+ }else if(wh>gy+1.5){if(P.ground)toast('離地！記得收起落架');P.ground=false;if(wh>gy+30){P.wasAir=true;P.mode='landed'}}
+ if(P.gear&&!P.ground&&P.spd>180&&!P.gearWarn){P.gearWarn=true;toast('起落架超速！請收起落架')}
+ if(!P.gear)P.gearWarn=false;
+}
+function crash(why){
+ if(P.dead)return;P.dead=true;P.vel.set(0,0,0);P.spd=0;gunOn=false;boom(P.pos,2.2);crashT=1.6;P.why=why;
+}
+
+/* ---------- weapons ---------- */
+function weapons(dt){
+ const {f,u,r}=axes();
+ if(gunOn&&!P.dead&&P.ammo>0){gunT-=dt;while(gunT<=0&&P.ammo>0){gunT+=.02;P.ammo--;
+   bullets.push({p:P.pos.clone().addScaledVector(f,9).addScaledVector(r,1.4).addScaledVector(u,-.6),v:P.vel.clone().addScaledVector(f,1030).add(rnd(10)),life:2.4});
+   if(bullets.length>MAXB)bullets.shift()}
+  P.gunS=(P.gunS||0)-dt;if(P.gunS<=0){P.gunS=.07;snd('gun')}}
+ for(let i=bullets.length-1;i>=0;i--){const b=bullets[i];b.p.addScaledVector(b.v,dt);b.v.y-=9.81*dt;b.life-=dt;
+  let hit=b.life<=0||b.p.y<gnd(b.p.x,b.p.z);
+  if(!hit)for(const e of foes)if(e.alive&&b.p.distanceToSquared(e.pos)<324){hit=true;puff(b.p,0xffcc66,6,20,.4);if(--e.hp<=0)kill(e);break}
+  if(hit)bullets.splice(i,1)}
+ bullets.forEach((b,i)=>{tv.copy(b.v).normalize();bPos.set([b.p.x,b.p.y,b.p.z,b.p.x-tv.x*28,b.p.y-tv.y*28,b.p.z-tv.z*28],i*6)});
+ bGeo.setDrawRange(0,bullets.length*2);bGeo.attributes.position.needsUpdate=true;
+ // lock
+ let best=null,ba=18*D2R;
+ if(!P.dead)for(const e of foes){if(!e.alive)continue;tv.copy(e.pos).sub(P.pos);const d=tv.length();if(d>9000)continue;const a=tv.angleTo(f);if(a<ba){ba=a;best=e}}
+ if(best&&best===lockCand)lockTime+=dt;else{lockCand=best;lockTime=0}
+ lockT=lockTime>.9?lockCand:null;
+ // missiles
+ for(let i=msls.length-1;i>=0;i--){const m=msls[i];
+  let sp=Math.min(1050,m.v.length()+260*dt);const d=m.v.clone().normalize();
+  if(m.t&&m.t.alive&&m.life<11.6){const dist=m.p.distanceTo(m.t.pos);const lead=tv.copy(m.t.pos).addScaledVector(m.t.vel,dist/sp).sub(m.p).normalize();
+   const a=d.angleTo(lead);if(a>1e-4)d.lerp(lead,Math.min(1,4.5*dt/a)).normalize()}
+  m.v.copy(d).multiplyScalar(sp);m.p.addScaledVector(m.v,dt);m.life-=dt;
+  m.m.position.copy(m.p);m.m.lookAt(tv.copy(m.p).add(m.v));
+  m.sm-=dt;if(m.sm<=0){m.sm=.025;puff(m.p,0xdddddd,4,26,1.6)}
+  let done=m.life<=0||m.p.y<gnd(m.p.x,m.p.z);
+  for(const e of foes)if(e.alive&&m.p.distanceToSquared(e.pos)<900){kill(e);done=true;break}
+  if(done){if(m.life>0)boom(m.p,.7);scene.remove(m.m);msls.splice(i,1)}}
+ // flares
+ if(flareQ>0){flareT-=dt;if(flareT<=0){flareT=.12;flareQ--;for(const s of[-1,1])puff(tv2.copy(P.pos).addScaledVector(f,-12).addScaledVector(u,-1),0xfff4c0,5,8,2.2,tv.copy(P.vel).multiplyScalar(.6).addScaledVector(r,s*25).add(new V3(0,-20,0)))}}
+}
+function fireMsl(){
+ if(!running||paused||P.dead)return;
+ if(P.msl<=0){toast('飛彈已用完');return}
+ if(P.ground){toast('地面上無法發射');return}
+ P.msl--;const {f,u}=axes();const m=new THREE.Mesh(mslGeo,mslMat);scene.add(m);
+ msls.push({m,p:P.pos.clone().addScaledVector(u,-2.5).addScaledVector(f,4),v:P.vel.clone().addScaledVector(u,-8),t:lockT,life:12,sm:0});
+ toast(lockT?'FOX 3！飛彈已鎖定發射':'飛彈未鎖定，直線發射');snd('msl');
+}
+function dropFlares(){if(!running||paused||P.dead)return;if(P.flares<=0){toast('熱焰彈已用完');return}P.flares-=2;flareQ+=4;snd('flare')}
+
+/* ---------- particles ---------- */
+function particles(dt){
+ for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.life-=dt;if(p.life<=0){p.s.visible=false;parts.splice(i,1);continue}
+  const t=1-p.life/p.max;p.s.position.addScaledVector(p.vel,dt);p.vel.multiplyScalar(1-dt*.8);p.s.scale.setScalar(p.size+p.grow*t);p.s.material.opacity=(1-t)*.9}
+}
+
+/* ---------- audio ---------- */
+let AC=null,engF,engG,lockO,lockG,nBuf;
+function audioInit(){
+ if(AC)return;try{
+  AC=new (window.AudioContext||window.webkitAudioContext)();
+  const len=AC.sampleRate*2;nBuf=AC.createBuffer(1,len,AC.sampleRate);const d=nBuf.getChannelData(0);let l=0;
+  for(let i=0;i<len;i++){const w=Math.random()*2-1;l=(l+.02*w)/1.02;d[i]=l*3.5}
+  const src=AC.createBufferSource();src.buffer=nBuf;src.loop=true;engF=AC.createBiquadFilter();engF.type='lowpass';engG=AC.createGain();engG.gain.value=0;
+  src.connect(engF).connect(engG).connect(AC.destination);src.start();
+  lockO=AC.createOscillator();lockO.type='sine';lockG=AC.createGain();lockG.gain.value=0;lockO.connect(lockG).connect(AC.destination);lockO.start();
+ }catch(e){AC=null}
+}
+function snd(kind){
+ if(!AC||!sndOn)return;try{
+  const s=AC.createBufferSource();s.buffer=nBuf;const fl=AC.createBiquadFilter(),g=AC.createGain(),t=AC.currentTime;
+  const cfg={gun:[2500,'bandpass',.5,.06],boom:[300,'lowpass',1.4,1.6],msl:[1200,'lowpass',.6,1.2],flare:[3000,'highpass',.25,.3]}[kind];
+  fl.type=cfg[1];fl.frequency.value=cfg[0];g.gain.setValueAtTime(cfg[2],t);g.gain.exponentialRampToValueAtTime(.001,t+cfg[3]);
+  s.connect(fl).connect(g).connect(AC.destination);s.start(t,Math.random(),cfg[3]+.05);
+ }catch(e){}
+}
+function audioTick(t){
+ if(!AC)return;const live=sndOn&&running&&!paused&&!P.dead;
+ engF.frequency.value=180+P.thr*900+(P.thr>.9?900:0);
+ engG.gain.value=live?.05+P.thr*.12+(P.thr>.9?.08:0):0;
+ let lg=0;if(live&&lockCand){if(lockT){lockO.frequency.value=1150;lg=.05}else{lockO.frequency.value=520;lg=(t/180|0)%2?.04:0}}
+ lockG.gain.value=lg;
+}
+
+/* ---------- HUD ---------- */
+const GC='#4dff7c';
+function txt(s,x,y,al='center',sz=15){hx.font=`700 ${sz}px Rajdhani,"Noto Sans TC",sans-serif`;hx.textAlign=al;hx.textBaseline='middle';hx.fillText(s,x,y)}
+function ln(a,b,c,d){hx.beginPath();hx.moveTo(a,b);hx.lineTo(c,d);hx.stroke()}
+function proj(p,w,h){tv.copy(p).project(camera);if(tv.z>1||tv.z<-1)return null;return[(tv.x+1)/2*w,(1-tv.y)/2*h]}
+function drawHUD(t){
+ const dpr=Math.min(2,devicePixelRatio),w=hud.clientWidth,h=hud.clientHeight;
+ if(hud.width!==Math.round(w*dpr)||hud.height!==Math.round(h*dpr)){hud.width=Math.round(w*dpr);hud.height=Math.round(h*dpr)}
+ const g=hx;g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+ const cx=w/2,cy=h/2,S=Math.min(w,h),{f,u,r}=axes();
+ const pitch=Math.asin(clamp(f.y,-1,1)),bank=Math.atan2(-r.y,u.y);
+ let hd=Math.atan2(f.x,-f.z)/D2R;if(hd<0)hd+=360;
+ if(viewMode===0){
+  g.fillStyle='#14171b';g.beginPath();g.moveTo(0,h);g.lineTo(0,h*.9);g.quadraticCurveTo(cx,h*.76,w,h*.9);g.lineTo(w,h);g.fill();
+  for(const s of[0,1]){const lg=g.createLinearGradient(s?w:0,0,s?w*.86:w*.14,0);lg.addColorStop(0,'rgba(12,14,17,.9)');lg.addColorStop(1,'rgba(12,14,17,0)');g.fillStyle=lg;g.fillRect(s?w*.86:0,0,w*.14,h)}
+  const hw=S*.4;g.strokeStyle='rgba(150,180,170,.35)';g.lineWidth=2;ln(cx-hw,h*.83,cx-hw*.92,cy-S*.36);ln(cx+hw,h*.83,cx+hw*.92,cy-S*.36);ln(cx-hw*.92,cy-S*.36,cx+hw*.92,cy-S*.36);
+  g.fillStyle='rgba(120,255,160,.035)';g.beginPath();g.moveTo(cx-hw,h*.83);g.lineTo(cx-hw*.92,cy-S*.36);g.lineTo(cx+hw*.92,cy-S*.36);g.lineTo(cx+hw,h*.83);g.fill();
+ }
+ g.strokeStyle=GC;g.fillStyle=GC;g.lineWidth=1.8;g.shadowColor='rgba(0,0,0,.75)';g.shadowBlur=3;
+ const fpx=(h/2)/Math.tan(camera.fov*D2R/2);
+ if(viewMode===0){
+  // pitch ladder
+  g.save();g.beginPath();g.rect(cx-S*.45,cy-S*.3,S*.9,S*.58);g.clip();g.translate(cx,cy);g.rotate(-bank);
+  const pd=pitch/D2R;
+  for(let d=-90;d<=90;d+=5){const rel=d-pd;if(Math.abs(rel)>32)continue;const y=-fpx*Math.tan(rel*D2R);
+   if(d===0){ln(-S*.34,y,-S*.06,y);ln(S*.06,y,S*.34,y)}
+   else if(d%10===0){const a=S*.15,gp=S*.05,tk=d>0?8:-8;g.setLineDash(d<0?[7,5]:[]);ln(-a,y,-gp,y);ln(gp,y,a,y);g.setLineDash([]);ln(-a,y,-a,y+tk);ln(a,y,a,y+tk);txt(Math.abs(d),-a-16,y,'center',13);txt(Math.abs(d),a+16,y,'center',13)}
+   else{ln(-S*.05,y,-S*.03,y);ln(S*.03,y,S*.05,y)}}
+  g.restore();
+  // boresight W
+  g.beginPath();g.moveTo(cx-22,cy);g.lineTo(cx-11,cy);g.lineTo(cx-5,cy+8);g.lineTo(cx,cy);g.lineTo(cx+5,cy+8);g.lineTo(cx+11,cy);g.lineTo(cx+22,cy);g.stroke();
+  // flight path marker
+  if(P.spd>20){const q=proj(tv2.copy(P.pos).addScaledVector(P.vel,100),w,h);if(q){g.beginPath();g.arc(q[0],q[1],6,0,7);g.stroke();ln(q[0]-16,q[1],q[0]-6,q[1]);ln(q[0]+6,q[1],q[0]+16,q[1]);ln(q[0],q[1]-6,q[0],q[1]-13)}}
+  // bank scale
+  g.save();g.translate(cx,cy+S*.3);for(const a of[-60,-45,-30,-20,-10,0,10,20,30,45,60]){g.save();g.rotate(a*D2R);ln(0,24,0,a%30?30:34);g.restore()}
+  g.save();g.rotate(-bank);g.beginPath();g.moveTo(0,22);g.lineTo(-5,13);g.lineTo(5,13);g.closePath();g.fill();g.restore();g.restore();
+ }
+ // heading tape
+ const ty=Math.max(26,cy-S*.42),pp=5;
+ for(let d=Math.floor((hd-35)/5)*5;d<=hd+35;d+=5){const x=cx+(d-hd)*pp;const dd=((d%360)+360)%360;ln(x,ty,x,ty+(dd%10?5:9));if(dd%10===0)txt(String(dd/10).padStart(2,'0'),x,ty-9,'center',13)}
+ g.beginPath();g.moveTo(cx,ty+12);g.lineTo(cx-6,ty+20);g.lineTo(cx+6,ty+20);g.closePath();g.fill();
+ txt(String(Math.round(hd)%360).padStart(3,'0'),cx,ty+32,'center',15);
+ // speed / alt boxes
+ const sx=cx-S*.36,ax=cx+S*.36,kt=P.spd*1.944,ft=P.pos.y*3.281;
+ g.strokeRect(sx-34,cy-13,68,26);txt(Math.round(kt),sx,cy,'center',19);txt('KT',sx,cy-24,'center',12);
+ txt('M '+(P.spd/340).toFixed(2),sx,cy+28,'center',14);txt('G '+P.g.toFixed(1),sx,cy+46,'center',14);
+ g.strokeRect(ax-40,cy-13,80,26);txt(Math.round(ft),ax,cy,'center',19);txt('FT',ax,cy-24,'center',12);
+ const vs=P.vel.y*196.85;txt((vs>=0?'↑ ':'↓ ')+Math.abs(Math.round(vs/10)*10)+' FPM',ax,cy+28,'center',13);
+ const agl=(P.pos.y-EYE-gnd(P.pos.x,P.pos.z))*3.281;if(agl<2000)txt('R '+Math.max(0,Math.round(agl)),ax,cy+46,'center',14);
+ // bottom info
+ const by=Math.min(h*.78,cy+S*.36);
+ txt(lockT?'AIM-120  LOCK':'AIM-120 ×'+P.msl,sx-30,by,'left',14);txt('GUN '+P.ammo,sx-30,by+18,'left',14);
+ txt('THR '+Math.round(P.thr*100)+'%'+(P.thr>.9?'  AB':''),ax+40,by,'right',14);txt('擊落 '+score,ax+40,by+18,'right',14);
+ if(P.ap)txt('A/P ALT '+Math.round(P.apAlt*3.281),cx,by+18,'center',14);
+ if(P.gear)txt('GEAR DN'+(P.flaps?'  FLAPS':''),cx,by,'center',14);else if(P.flaps)txt('FLAPS',cx,by,'center',14);
+ // targets
+ for(const e of foes){if(!e.alive)continue;const q=proj(e.pos,w,h);if(!q)continue;const dk=P.pos.distanceTo(e.pos)/1000;
+  g.strokeStyle=e===lockT?'#ff5a4a':GC;g.fillStyle=g.strokeStyle;const s=e===lockT?16:10;g.strokeRect(q[0]-s,q[1]-s,s*2,s*2);txt(dk.toFixed(1)+'km',q[0],q[1]+s+9,'center',12);
+  if(e===lockT){g.beginPath();g.arc(q[0],q[1],26,0,7);g.stroke();txt('LOCK',q[0],q[1]-s-10,'center',13)}
+  else if(e===lockCand){g.beginPath();g.arc(q[0],q[1],60-lockTime*40,0,7);g.stroke()}}
+ g.strokeStyle=GC;g.fillStyle=GC;
+ // warnings
+ const blink=(t/300|0)%2;g.fillStyle='#ffb02e';
+ const stallV=P.flaps?62:76;let wy=cy+S*.17;
+ if(!P.ground&&!P.dead&&P.spd<stallV*1.05&&blink){txt('STALL 失速',cx,wy,'center',22);wy+=24}
+ if(!P.ground&&!P.dead&&P.vel.y<-5&&agl/3.281+P.vel.y*6<0&&blink){txt('PULL UP 拉起',cx,wy,'center',22);wy+=24}
+ if(P.fuel<1200&&!P.dead&&blink){txt('BINGO 燃油不足',cx,wy,'center',18)}
+ g.fillStyle=GC;
+ // stick cue
+ g.shadowBlur=0;
+ if(running&&!paused&&!P.dead&&!P.ap){const R=S*.42,kx=cx+stick.x*R,ky=cy-stick.y*R;g.strokeStyle='rgba(255,255,255,.55)';g.lineWidth=1.2;g.setLineDash([3,4]);ln(cx,cy,kx,ky);g.setLineDash([]);g.beginPath();g.arc(kx,ky,7,0,7);g.stroke();g.lineWidth=1.8}
+ if(P.g>7.2){const a=Math.min(.85,(P.g-7.2)/2.5),rg=g.createRadialGradient(cx,cy,S*.2,cx,cy,Math.hypot(cx,cy));rg.addColorStop(0,'rgba(0,0,0,0)');rg.addColorStop(1,`rgba(0,0,0,${a})`);g.fillStyle=rg;g.fillRect(0,0,w,h)}
+ if(P.dead){g.fillStyle='rgba(120,0,0,.25)';g.fillRect(0,0,w,h);g.fillStyle='#ff6b5a';txt('墜毀',cx,cy-30,'center',44)}
+}
+
+/* ---------- MFDs ---------- */
+const mfdL=$('mfdL'),mfdR=$('mfdR');
+function fitCv(cv){const d=Math.min(2,devicePixelRatio),w=cv.clientWidth,h=cv.clientHeight;if(!w)return null;if(cv.width!==Math.round(w*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return[g,w,h]}
+function drawRadar(){
+ const k=fitCv(mfdL);if(!k)return;const[g,w,h]=k,R=Math.min(w,h)/2-14,cx=w/2,cy=h/2+4,rng=20000,sc=R/rng;
+ const {f}=axes(),hr=Math.atan2(f.x,-f.z),c=Math.cos(hr),s=Math.sin(hr);
+ const map=(x,z)=>{const dx=x-P.pos.x,dz=z-P.pos.z;return[cx+(dx*c+dz*s)*sc,cy-(dx*s-dz*c)*sc]};
+ g.strokeStyle='#1f6b35';g.lineWidth=1;for(const q of[.25,.5,.75,1]){g.beginPath();g.arc(cx,cy,R*q,0,7);g.stroke()}
+ g.beginPath();g.moveTo(cx,cy-R);g.lineTo(cx,cy+R);g.moveTo(cx-R,cy);g.lineTo(cx+R,cy);g.stroke();
+ g.save();g.beginPath();g.arc(cx,cy,R,0,7);g.clip();
+ g.fillStyle='#8a9095';g.beginPath();[[-RW.hw*4,-RW.hl],[RW.hw*4,-RW.hl],[RW.hw*4,RW.hl],[-RW.hw*4,RW.hl]].forEach((p,i)=>{const m=map(p[0],p[1]);i?g.lineTo(m[0],m[1]):g.moveTo(m[0],m[1])});g.fill();
+ for(const e of foes){if(!e.alive)continue;const[x,y]=map(e.pos.x,e.pos.z);g.fillStyle=e===lockT?'#ff6b5a':'#ff3b30';g.beginPath();g.moveTo(x,y-5);g.lineTo(x-4,y+4);g.lineTo(x+4,y+4);g.fill();if(e===lockT){g.strokeStyle='#ff6b5a';g.strokeRect(x-8,y-8,16,16)}}
+ g.fillStyle='#fff';for(const m of msls){const[x,y]=map(m.p.x,m.p.z);g.fillRect(x-1.5,y-1.5,3,3)}
+ g.restore();
+ g.fillStyle='#4dff7c';g.beginPath();g.moveTo(cx,cy-6);g.lineTo(cx-5,cy+5);g.lineTo(cx+5,cy+5);g.fill();
+ g.font='700 12px Rajdhani,sans-serif';g.textAlign='left';g.textBaseline='top';g.fillText('RDR  20 KM',6,5);g.textAlign='right';g.fillText('HDG '+String(Math.round((hr/D2R+360)%360)).padStart(3,'0'),w-6,5);
+ g.textAlign='left';g.textBaseline='bottom';g.fillStyle='#ff6b5a';g.fillText('靶機 '+foes.filter(e=>e.alive).length,6,h-4);g.fillStyle='#8a9095';g.textAlign='right';g.fillText('灰=跑道',w-6,h-4);
+}
+function drawStatus(){
+ const k=fitCv(mfdR);if(!k)return;const[g,w,h]=k;
+ g.font='700 13px Rajdhani,"Noto Sans TC",sans-serif';g.textBaseline='middle';
+ const row=(i,lab,val,col='#4dff7c')=>{const y=16+i*((h-24)/9);g.textAlign='left';g.fillStyle='#7aa88a';g.fillText(lab,8,y);g.textAlign='right';g.fillStyle=col;g.fillText(val,w-8,y)};
+ const fy=16,bw=w-16;
+ row(0,'燃油 FUEL',Math.round(P.fuel)+' kg',P.fuel<1200?'#ffb02e':'#4dff7c');
+ g.fillStyle='#14301d';g.fillRect(8,fy+11,bw,5);g.fillStyle=P.fuel<1200?'#ffb02e':'#4dff7c';g.fillRect(8,fy+11,bw*P.fuel/8200,5);
+ row(1.5,'推力 ENG',Math.round(P.thr*100)+'%'+(P.thr>.9?' A/B':''),P.thr>.9?'#ffb02e':'#4dff7c');
+ row(2.5,'起落架 GEAR',P.gear?'放下 DN':'收起 UP',P.gear?'#ffb02e':'#4dff7c');
+ row(3.5,'襟翼 / 減速板',(P.flaps?'放':'收')+' / '+(P.brake?'開':'關'));
+ row(4.5,'自動駕駛 A/P',P.ap?'ON':'OFF');
+ row(5.5,'AIM-120 / 機砲',P.msl+' / '+P.ammo);
+ row(6.5,'熱焰彈 FLARE',String(P.flares));
+ row(7.5,'擊落 KILLS',String(score),'#fff');
+ row(8.5,'狀態',P.dead?'墜毀':P.ground?(P.spd<1?'停止':'地面滑行'):'飛行中',P.dead?'#ff6b5a':'#4dff7c');
+}
+
+/* ---------- panel controls ---------- */
+const thrTrack=$('thrTrack'),thrKnob=$('thrKnob'),thrFill=$('thrFill'),thrVal=$('thrVal'),rudTrack=$('rudTrack'),rudKnob=$('rudKnob');
+function setThr(v){P.thr=clamp(v,0,1)}
+function thrFromY(y){const b=thrTrack.getBoundingClientRect();setThr(1-(y-b.top)/b.height)}
+thrTrack.addEventListener('pointerdown',e=>{thrTrack.setPointerCapture(e.pointerId);thrFromY(e.clientY);audioInit()});
+thrTrack.addEventListener('pointermove',e=>{if(thrTrack.hasPointerCapture(e.pointerId))thrFromY(e.clientY)});
+const wheel=e=>{e.preventDefault();if(!running||paused)return;setThr(P.thr-e.deltaY*.0007)};
+view.addEventListener('wheel',wheel,{passive:false});thrTrack.addEventListener('wheel',wheel,{passive:false});
+function rudFromX(x){const b=rudTrack.getBoundingClientRect();rud.v=clamp((x-b.left)/b.width*2-1,-1,1)}
+rudTrack.addEventListener('pointerdown',e=>{rudTrack.setPointerCapture(e.pointerId);rud.drag=true;rudFromX(e.clientX)});
+rudTrack.addEventListener('pointermove',e=>{if(rud.drag)rudFromX(e.clientX)});
+const rudUp=()=>{rud.drag=false};rudTrack.addEventListener('pointerup',rudUp);rudTrack.addEventListener('pointercancel',rudUp);
+
+const btns=$('btns');
+btns.addEventListener('click',e=>{const b=e.target.closest('.sw');if(!b)return;audioInit();const k=b.dataset.k;
+ if(k==='pause'){if(running)showMenu('pause');return}
+ if(k==='view'){viewMode^=1;toast(viewMode?'追蹤視角':'座艙視角');return}
+ if(k==='inv'){inv=!inv;toast(inv?'俯仰反轉：滑鼠往上＝低頭（真實搖桿）':'俯仰正常：滑鼠往上＝抬頭');return}
+ if(k==='snd'){sndOn=!sndOn;toast(sndOn?'音效開啟':'音效關閉');return}
+ if(!running||paused||P.dead)return;
+ if(k==='gear'){if(P.ground){toast('地面上無法收起落架');return}P.gear=!P.gear;toast(P.gear?'起落架放下':'起落架收起')}
+ if(k==='flaps'){P.flaps=!P.flaps}
+ if(k==='brake'){P.brake=!P.brake}
+ if(k==='ab'){setThr(P.thr>.9?.85:1)}
+ if(k==='msl')fireMsl();
+ if(k==='flare')dropFlares();
+ if(k==='ap'){if(P.ground){toast('地面上無法啟用自動駕駛');return}P.ap=!P.ap;P.apAlt=P.pos.y;toast(P.ap?'自動駕駛：保持高度、改平機翼':'自動駕駛解除')}
+});
+const gunBtn=btns.querySelector('[data-k=gun]');
+gunBtn.addEventListener('pointerdown',()=>{if(running&&!paused)gunOn=true});
+for(const ev of['pointerup','pointerleave','pointercancel'])gunBtn.addEventListener(ev,()=>gunOn=false);
+function lamps(){for(const b of btns.children){const k=b.dataset.k,on={gear:P.gear,flaps:P.flaps,brake:P.brake,ab:P.thr>.9,ap:P.ap,view:viewMode===1,inv,snd:sndOn,pause:paused,gun:gunOn,msl:!!lockT,flare:flareQ>0}[k];b.classList.toggle('on',!!on)}}
+
+/* mouse stick in the view */
+view.addEventListener('pointermove',e=>{const b=view.getBoundingClientRect(),R=Math.min(b.width,b.height)*.42;
+ let x=(e.clientX-b.left-b.width/2)/R,y=-(e.clientY-b.top-b.height/2)/R;const dz=.04;
+ x=Math.abs(x)<dz?0:clamp(x,-1,1);y=Math.abs(y)<dz?0:clamp(y,-1,1);stick.tx=x;stick.ty=y;stick.inView=true});
+view.addEventListener('pointerleave',()=>{stick.tx=0;stick.ty=0;stick.inView=false;gunOn=false});
+view.addEventListener('pointerdown',e=>{if(e.target.closest('#ov'))return;audioInit();if(!running||paused)return;if(e.button===0)gunOn=true;else if(e.button===2)fireMsl()});
+addEventListener('pointerup',e=>{if(e.button===0)gunOn=false});
+view.addEventListener('contextmenu',e=>e.preventDefault());
+
+/* overlay / toast */
+const ov=$('ov'),ovMsg=$('ovMsg'),bRes=$('bRes');
+let toastT=0;function toast(s){const t=$('toast');t.textContent=s;t.classList.add('on');toastT=2.4}
+function showMenu(kind,msg){paused=true;gunOn=false;ov.hidden=false;bRes.hidden=kind!=='pause';
+ ovMsg.textContent=kind==='pause'?'已暫停。':kind==='crash'?msg:'全程只用滑鼠操控。選擇出發方式開始任務。';
+ if(kind==='pause')bRes.focus()}
+function begin(mode){audioInit();reset(mode);running=true;paused=false;ov.hidden=true;
+ toast(mode==='rwy'?'油門推滿 → 約 130 節時滑鼠往上抬頭起飛':'擊落雷達上的紅色靶機！')}
+$('bAir').onclick=()=>begin('air');$('bRwy').onclick=()=>begin('rwy');
+bRes.onclick=()=>{paused=false;ov.hidden=true;audioInit();if(AC&&AC.state==='suspended')AC.resume()};
+
+/* ---------- resize & loop ---------- */
+function resize(){const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(view);resize();
+
+let last=performance.now(),frame=0;
+function loop(t){
+ requestAnimationFrame(loop);const dt=Math.min(.05,(t-last)/1000);last=t;frame++;
+ const k=Math.min(1,dt*10);stick.x+=(stick.tx-stick.x)*k;stick.y+=(stick.ty-stick.y)*k;
+ if(!rud.drag)rud.v*=Math.max(0,1-dt*6);
+ if(running&&!paused){
+  if(!P.dead)fly(dt);
+  else if(crashT>0){crashT-=dt;if(crashT<=0)showMenu('crash','墜毀：'+P.why+'。擊落 '+score+' 架。再試一次？')}
+  foes.forEach(e=>{if(e.alive)foeMove(e,dt);else{e.t-=dt;if(e.t<=0)spawn(e)}});
+  weapons(dt);particles(dt);
+ }
+ const {f,u}=axes();
+ if(viewMode===0){camera.position.copy(P.pos);camera.quaternion.copy(P.q);me.g.visible=false}
+ else{camera.position.copy(P.pos).addScaledVector(f,-38).addScaledVector(u,9);camera.up.copy(u);camera.lookAt(tv.copy(P.pos).addScaledVector(f,30));me.g.visible=!P.dead}
+ me.g.position.copy(P.pos);me.g.quaternion.copy(P.q);
+ me.flames.forEach(fl=>{fl.visible=P.thr>.9&&!P.dead;fl.scale.set(1,.8+Math.random()*.4,1)});
+ sky.position.copy(camera.position);
+ renderer.render(scene,camera);
+ drawHUD(t);
+ if(frame%3===0){drawRadar();drawStatus();lamps()}
+ thrKnob.style.bottom=(P.thr*100)+'%';thrFill.style.height=(P.thr*100)+'%';thrVal.textContent=Math.round(P.thr*100)+'%';
+ rudKnob.style.left=(50+rud.v*45)+'%';
+ if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('on')}
+ audioTick(t);
+}
+
+/* ---------- keep the flight across page reloads ---------- */
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({run:running&&!P.dead,mode:P.mode,score,pos:P.pos.toArray(),q:P.q.toArray(),vel:P.vel.toArray(),thr:P.thr,gear:P.gear,flaps:P.flaps,brake:P.brake,fuel:P.fuel,ammo:P.ammo,msl:P.msl,flares:P.flares,ground:P.ground,wasAir:P.wasAir,view:viewMode,inv,sndOn}));
+function start(d){
+ reset('air');
+ if(d&&d.run&&Array.isArray(d.pos)){
+  P.pos.fromArray(d.pos);P.q.fromArray(d.q);P.vel.fromArray(d.vel);P.spd=P.vel.length();
+  Object.assign(P,{mode:d.mode,thr:d.thr,gear:d.gear,flaps:d.flaps,brake:d.brake,fuel:d.fuel,ammo:d.ammo,msl:d.msl,flares:d.flares,ground:d.ground,wasAir:d.wasAir});
+  score=d.score|0;viewMode=d.view|0;inv=!!d.inv;sndOn=d.sndOn!==false;running=true;showMenu('pause');
+ }
+ requestAnimationFrame(loop);
+}
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}
+</script>
+</body>
+</html>
